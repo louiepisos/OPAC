@@ -82,6 +82,7 @@ a { color: var(--navy-3); }
   color: var(--ink);
   font-weight: 600; font-size: 13.5px;
   white-space: nowrap;
+  text-decoration: none;
   transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .1s;
 }
 .btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--ink-3); }

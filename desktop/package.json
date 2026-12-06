@@ -1,7 +1,7 @@
 {
   "name": "ustp-library-opac",
   "productName": "USTP Library OPAC",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Library catalog and A7 reference assistance slip printer for the USTP library.",
   "author": "Louie Jay Pisos",
   "license": "UNLICENSED",
@@ -27,6 +27,7 @@
     },
     "files": [
       "main.cjs",
+      "backup.cjs",
       "preload.cjs",
       "splash.html",
       "build/icon.png",

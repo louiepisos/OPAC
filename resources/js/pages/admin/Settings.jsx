@@ -152,12 +152,6 @@ function DesktopCard() {
     else toast('Saved on this computer.');
   }
 
-  async function backup() {
-    const res = await desktop.backupDatabase();
-    if (res?.ok) toast(`Backup saved: ${res.path}`);
-    else if (res?.message) toast(res.message, 'error');
-  }
-
   if (!cfg) return <Spinner />;
 
   return (
@@ -192,17 +186,119 @@ function DesktopCard() {
         </div>
       </section>
 
-      <section className="card">
-        <div className="card-head"><Icon name="database" width={18} height={18} /><h3 className="grow">Data on this computer</h3></div>
-        <div className="card-pad stack">
-          <div className="muted">Books, accounts and slips are saved in one database file on this computer. Back it up to a flash drive every week.</div>
-          <div className="row-wrap">
-            <button type="button" className="btn" onClick={backup}><Icon name="download" />Back up database</button>
-            <button type="button" className="btn btn-ghost" onClick={() => desktop.openDataFolder()}><Icon name="folder" />Open data folder</button>
-          </div>
-          <div className="t-sub muted">Version {desktop.version}</div>
-        </div>
-      </section>
+      <BackupCard />
+      <StartupCard />
     </>
+  );
+}
+
+// daily backups into google drive (via google drive for desktop), and restore
+function BackupCard() {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState('');
+  const { toast } = useUi();
+
+  const refresh = () => desktop.backupStatus().then(setSt);
+  useEffect(() => { refresh(); }, []);
+
+  async function run(kind, fn) {
+    setBusy(kind);
+    try { return await fn(); } finally { setBusy(''); }
+  }
+
+  async function backupNow() {
+    const res = await run('backup', () => desktop.backupNow());
+    if (res?.ok) toast(st?.inGoogleDrive ? 'Backup saved. Google Drive is uploading it.' : 'Backup saved.');
+    else if (res?.message) toast(res.message, 'error');
+    refresh();
+  }
+
+  async function restore() {
+    const res = await run('restore', () => desktop.restoreDatabase());
+    if (res?.ok) toast(`Backup restored: ${res.books} books. Sign in again.`);
+    else if (res?.message) toast(res.message, 'error');
+  }
+
+  if (!st) return <Spinner />;
+  const last = st.lastBackupAt ? new Date(st.lastBackupAt) : null;
+
+  return (
+    <section className="card">
+      <div className="card-head"><Icon name="database" width={18} height={18} /><h3 className="grow">Backups & restore</h3>{st.inGoogleDrive && <span className="badge badge-green"><span className="dot" />Google Drive</span>}</div>
+      <div className="card-pad stack">
+        {st.inGoogleDrive && (
+          <Alert kind="ok">Backups go to your Google Drive. Google Drive for desktop uploads them by itself, even later if the internet is down now.</Alert>
+        )}
+        {!st.googleDrive && (
+          <div className="alert alert-info">
+            <Icon name="info" />
+            <div>
+              <b>Keep backups in Google Drive</b>
+              <ol style={{ margin: '6px 0 8px', paddingLeft: 18 }}>
+                <li>Install <b>Google Drive for desktop</b> (free) on this computer.</li>
+                <li>Sign in with the library's Google account. Google Drive shows up as a <b>G:</b> drive.</li>
+                <li>Come back here and press <b>Check again</b>.</li>
+              </ol>
+              <div className="row-wrap">
+                <a className="btn btn-sm btn-primary" href="https://www.google.com/drive/download/" target="_blank" rel="noreferrer"><Icon name="external" />Get Google Drive for desktop</a>
+                <button type="button" className="btn btn-sm" onClick={refresh}><Icon name="refresh" />Check again</button>
+              </div>
+            </div>
+          </div>
+        )}
+        {st.googleDrive && !st.inGoogleDrive && (
+          <div className="alert alert-warn">
+            <Icon name="info" />
+            <div>
+              Google Drive is on this computer ({st.googleDrive}) but backups are going somewhere else.
+              <div style={{ marginTop: 8 }}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => desktop.useGoogleDrive().then(setSt)}>Back up to Google Drive</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <Field label="Backup folder" hint={st.folder && !st.folderExists ? 'This folder is not available right now (Google Drive signed out, or a flash drive unplugged).' : `Keeps the newest ${st.keep} daily backups.`}>
+          <div className="lookup-row">
+            <input className="input mono" readOnly value={st.folder || 'Not chosen yet'} style={{ fontSize: 12.5 }} />
+            <button type="button" className="btn" onClick={() => desktop.chooseBackupFolder().then(setSt)}><Icon name="folder" />Change…</button>
+          </div>
+        </Field>
+        <label className="check"><input type="checkbox" checked={st.autoBackup} onChange={(e) => desktop.setAutoBackup(e.target.checked).then(setSt)} />Back up automatically once a day while the app is open</label>
+
+        <div className="muted" style={{ fontSize: 13 }}>
+          {st.lastBackupError
+            ? <span style={{ color: 'var(--red)' }}>{st.lastBackupError}</span>
+            : last ? <>Last backup: <b>{last.toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</b>{st.count ? ` · ${st.count} saved` : ''}</> : 'No backup yet.'}
+        </div>
+
+        <div className="row-wrap">
+          <button type="button" className="btn btn-primary" onClick={backupNow} disabled={Boolean(busy)}><Icon name="download" />{busy === 'backup' ? 'Backing up…' : 'Back up now'}</button>
+          <button type="button" className="btn btn-danger" onClick={restore} disabled={Boolean(busy)}><Icon name="undo" />{busy === 'restore' ? 'Restoring…' : 'Restore from a backup…'}</button>
+          {st.folder && st.folderExists && <button type="button" className="btn btn-ghost" onClick={() => desktop.openBackupFolder()}><Icon name="folder" />Open backup folder</button>}
+        </div>
+        <div className="t-sub muted">Restoring replaces all books, accounts and slips with the backup. The data you have now is kept as a copy first. Also use it to move the catalog to another computer. · Version {desktop.version}</div>
+      </div>
+    </section>
+  );
+}
+
+function StartupCard() {
+  const [st, setSt] = useState(null);
+  const { toast } = useUi();
+  useEffect(() => { desktop.getStartup().then(setSt); }, []);
+  if (!st) return null;
+  return (
+    <section className="card">
+      <div className="card-head"><Icon name="monitor" width={18} height={18} /><h3 className="grow">Startup</h3></div>
+      <div className="card-pad stack">
+        <label className="check">
+          <input type="checkbox" checked={st.enabled} disabled={!st.supported}
+            onChange={(e) => desktop.setStartup(e.target.checked).then((next) => { setSt(next); toast(next.enabled ? 'OPAC will open when Windows starts.' : 'OPAC will not open by itself.'); })} />
+          Open OPAC when this computer starts
+        </label>
+        <div className="t-sub muted">{st.supported ? 'Kiosk and student PCs need this computer and app running, so turning this on means nobody has to remember.' : 'Only works in the installed app.'}</div>
+      </div>
+    </section>
   );
 }

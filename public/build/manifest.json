@@ -52,12 +52,12 @@
     "src": "node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-vietnamese-wght-normal.woff2"
   },
   "resources/js/app.jsx": {
-    "file": "assets/app-DD8ODg_g.js",
+    "file": "assets/app-DeN_D91P.js",
     "name": "app",
     "src": "resources/js/app.jsx",
     "isEntry": true,
     "css": [
-      "assets/app-EQXkjvyK.css"
+      "assets/app-C_mNYGjH.css"
     ],
     "assets": [
       "assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2",

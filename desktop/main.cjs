@@ -11,6 +11,7 @@ const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const backups = require('./backup.cjs');
 
 const SMOKE = process.argv.includes('--smoke-test');
 const A7 = { width: 74000, height: 105000 }; // microns, what the printer driver gets
@@ -39,6 +40,8 @@ let port = 0;
 let mainWin = null;
 let splash = null;
 let quitting = false;
+let restarting = false;
+let backupTimer = null;
 
 function log(...parts) {
   const line = `[${new Date().toISOString()}] ${parts.join(' ')}\n`;
@@ -47,7 +50,10 @@ function log(...parts) {
 }
 
 // ---------- settings for this computer ----------
-const DEFAULT_CONFIG = { port: 8123, lan: false, printer: '', silent: false, autoPrint: true, copies: 1 };
+const DEFAULT_CONFIG = {
+  port: 8123, lan: false, printer: '', silent: false, autoPrint: true, copies: 1,
+  backupFolder: '', autoBackup: true, keepBackups: 30, lastBackupAt: 0, lastBackupFile: '', lastBackupError: '',
+};
 
 function loadConfig() {
   let saved = {};
@@ -56,6 +62,11 @@ function loadConfig() {
   if (!config.appKey) {
     config.appKey = `base64:${crypto.randomBytes(32).toString('base64')}`;
     saveConfig();
+  }
+  // google drive for desktop installed: back up there unless the librarian chose another folder
+  if (!config.backupFolder && !SMOKE) {
+    const drive = backups.googleFolder();
+    if (drive) { config.backupFolder = drive; saveConfig(); }
   }
 }
 
@@ -166,7 +177,11 @@ async function startServer() {
 
   port = await pickPort();
   const host = config.lan ? '0.0.0.0' : '127.0.0.1';
-  server = spawn(PHP_EXE, phpArgs(['-S', `${host}:${port}`, '-t', 'public', 'server.php']), {
+  // a cache of its own: never attach to another php's shared memory (crashes on windows)
+  const cacheDir = path.join(P.cache, 'opcache');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const ownCache = PHP_DIR ? ['-d', `opcache.cache_id=opac${process.pid}`, '-d', `opcache.file_cache=${cacheDir}`] : [];
+  server = spawn(PHP_EXE, phpArgs([...ownCache, '-S', `${host}:${port}`, '-t', 'public', 'server.php']), {
     cwd: APP_DIR, env: phpEnv(), windowsHide: true,
   });
   server.stdout.on('data', () => {}); // php -S logs every request on stderr; keep it quiet
@@ -174,7 +189,7 @@ async function startServer() {
   server.on('exit', (code) => {
     log('server stopped with code', code);
     server = null;
-    if (!quitting) {
+    if (!quitting && !restarting) {
       dialog.showErrorBox('USTP Library OPAC', `The catalog server stopped unexpectedly (code ${code}).\n\nThe log is in:\n${P.log}`);
       app.quit();
     }
@@ -185,6 +200,17 @@ async function startServer() {
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error('The catalog server did not start in time.');
+}
+
+// stop the php server and wait until the database file is free
+function stopServerAndWait() {
+  return new Promise((resolve) => {
+    if (!server) { resolve(); return; }
+    const s = server;
+    s.once('exit', () => resolve());
+    try { s.kill(); } catch { resolve(); }
+    setTimeout(resolve, 5000);
+  });
 }
 
 function stopServer() {
@@ -320,23 +346,117 @@ async function printSlip({ url, orientation: wanted }) {
   }
 }
 
-// ---------- backup ----------
-async function backupDatabase() {
-  const stamp = new Date().toISOString().slice(0, 10);
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWin, {
-    title: 'Save a backup of the library database',
-    defaultPath: path.join(app.getPath('documents'), `opac-backup-${stamp}.sqlite`),
-    filters: [{ name: 'SQLite database', extensions: ['sqlite'] }],
-  });
-  if (canceled || !filePath) return { ok: false };
-  try {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    // vacuum into makes a clean copy even while the catalog is in use
-    await runPhp(['-r', 'list(, $src, $dst) = $argv; $db = new PDO("sqlite:" . $src); $db->exec("VACUUM INTO " . $db->quote($dst));', P.db, filePath]);
-    return { ok: true, path: filePath };
-  } catch (err) {
-    return { ok: false, message: `Backup failed: ${err.message}` };
+// ---------- backup and restore ----------
+async function backupNow({ manual = false } = {}) {
+  let folder = config.backupFolder;
+  if (!folder && manual) {
+    const res = await dialog.showOpenDialog(mainWin, { title: 'Choose where to keep backups', properties: ['openDirectory', 'createDirectory'] });
+    if (res.canceled || !res.filePaths[0]) return { ok: false };
+    folder = config.backupFolder = res.filePaths[0];
   }
+  if (!folder) return { ok: false, message: 'Choose a backup folder first.' };
+  try {
+    const file = await backups.backupTo(runPhp, P.db, folder);
+    backups.pruneOld(folder, Number(config.keepBackups) || 30);
+    Object.assign(config, { lastBackupAt: Date.now(), lastBackupFile: file, lastBackupError: '' });
+    saveConfig();
+    log('backup saved', file);
+    return { ok: true, path: file };
+  } catch (err) {
+    const message = fs.existsSync(folder)
+      ? `Backup failed: ${err.message}`
+      : `The backup folder is not available (${folder}). If it is Google Drive, open Google Drive for desktop and sign in.`;
+    Object.assign(config, { lastBackupError: message });
+    saveConfig();
+    log('backup failed', message);
+    return { ok: false, message };
+  }
+}
+
+// once a day, checked every few hours while the app is open
+function startAutoBackup() {
+  const tick = () => {
+    if (!config.autoBackup || !config.backupFolder) return;
+    if (Date.now() - (Number(config.lastBackupAt) || 0) < 20 * 3600 * 1000) return;
+    backupNow().catch(() => {});
+  };
+  setTimeout(tick, 60 * 1000);
+  backupTimer = setInterval(tick, 3 * 3600 * 1000);
+}
+
+function backupStatus() {
+  const drive = backups.findGoogleDrive();
+  const folder = config.backupFolder || '';
+  return {
+    folder,
+    folderExists: Boolean(folder && fs.existsSync(folder)),
+    inGoogleDrive: backups.isInGoogleDrive(folder),
+    googleDrive: drive,
+    googleFolder: drive ? backups.googleFolder() : null,
+    autoBackup: config.autoBackup !== false,
+    keep: Number(config.keepBackups) || 30,
+    lastBackupAt: config.lastBackupAt || 0,
+    lastBackupFile: config.lastBackupFile || '',
+    lastBackupError: config.lastBackupError || '',
+    count: folder ? backups.listBackups(folder).length : 0,
+  };
+}
+
+// swap the live database for a backup file, keeping a copy of the current data first
+async function restoreFrom(file, { ask = true, win = mainWin } = {}) {
+  let info;
+  try { info = await backups.inspect(runPhp, file); } catch { return { ok: false, message: 'That file is not an OPAC library backup.' }; }
+  if (!info.ok) return { ok: false, message: info.message };
+
+  const safetyDir = path.join(DATA, 'backups');
+  if (ask) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Restore this backup', 'Cancel'], defaultId: 1, cancelId: 1,
+      title: 'Restore a backup',
+      message: 'Replace everything in the catalog with this backup?',
+      detail: `${path.basename(file)}\nSaved ${new Date(info.modified).toLocaleString()}\n${info.books} books, ${info.users} accounts, ${info.slips} slips\n\nA copy of the data you have now is kept first, in:\n${safetyDir}`,
+    });
+    if (response !== 0) return { ok: false };
+  }
+
+  let safety;
+  try { safety = await backups.backupTo(runPhp, P.db, safetyDir, 'before-restore'); } catch (err) {
+    return { ok: false, message: `Could not keep a copy of the current data, so nothing was changed. (${err.message})` };
+  }
+
+  restarting = true;
+  try {
+    await stopServerAndWait();
+    backups.swapIn(file, P.db);
+    await startServer(); // also upgrades an older backup to this version
+  } catch (err) {
+    log('restore failed, putting the old data back', err.message);
+    await stopServerAndWait();
+    backups.swapIn(safety, P.db);
+    await startServer();
+    restarting = false;
+    return { ok: false, message: `That backup could not be opened, so the old data was put back. (${err.message})` };
+  }
+  restarting = false;
+  log('restored', file);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w !== mainWin && w !== win && !w.isDestroyed()) w.close();
+  }
+  // a new address forces a real reload, so the screens read the restored data
+  if (mainWin && !mainWin.isDestroyed()) setTimeout(() => mainWin.loadURL(`${baseUrl()}/?restored=${Date.now()}`), 300);
+  return { ok: true, books: info.books, safety };
+}
+
+async function chooseAndRestore(e) {
+  const win = BrowserWindow.fromWebContents(e.sender) || mainWin;
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Choose a backup to restore',
+    defaultPath: config.backupFolder && fs.existsSync(config.backupFolder) ? config.backupFolder : app.getPath('documents'),
+    properties: ['openFile'],
+    filters: [{ name: 'OPAC backup', extensions: ['sqlite', 'sqlite3', 'db'] }],
+  });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  return restoreFrom(res.filePaths[0], { win });
 }
 
 function lanUrls() {
@@ -378,7 +498,32 @@ function registerIpc() {
   ipcMain.handle('opac:openSlip', (e, opts) => { openSlipWindow((opts || {}).url); });
   ipcMain.handle('opac:openKiosk', () => openKiosk());
   ipcMain.handle('opac:openDataFolder', () => shell.openPath(DATA));
-  ipcMain.handle('opac:backup', () => backupDatabase());
+  ipcMain.handle('opac:backup', () => backupNow({ manual: true }));
+  ipcMain.handle('opac:backupStatus', () => backupStatus());
+  ipcMain.handle('opac:backupNow', () => backupNow({ manual: true }));
+  ipcMain.handle('opac:setAutoBackup', (e, on) => { config.autoBackup = Boolean(on); saveConfig(); return backupStatus(); });
+  ipcMain.handle('opac:useGoogleDrive', () => {
+    const folder = backups.googleFolder();
+    if (folder) { fs.mkdirSync(folder, { recursive: true }); config.backupFolder = folder; config.lastBackupError = ''; saveConfig(); }
+    return backupStatus();
+  });
+  ipcMain.handle('opac:chooseBackupFolder', async (e) => {
+    const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: 'Choose where to keep backups', properties: ['openDirectory', 'createDirectory'],
+      defaultPath: config.backupFolder || backups.findGoogleDrive() || app.getPath('documents'),
+    });
+    if (!res.canceled && res.filePaths[0]) { config.backupFolder = res.filePaths[0]; config.lastBackupError = ''; saveConfig(); }
+    return backupStatus();
+  });
+  ipcMain.handle('opac:openBackupFolder', () => (config.backupFolder ? shell.openPath(config.backupFolder) : null));
+  ipcMain.handle('opac:restore', (e) => chooseAndRestore(e));
+  // open the app when windows starts (only the installed app can do this)
+  ipcMain.handle('opac:getStartup', () => ({ supported: app.isPackaged, enabled: app.isPackaged && app.getLoginItemSettings().openAtLogin }));
+  ipcMain.handle('opac:setStartup', (e, on) => {
+    if (!app.isPackaged) return { supported: false, enabled: false };
+    app.setLoginItemSettings({ openAtLogin: Boolean(on) });
+    return { supported: true, enabled: app.getLoginItemSettings().openAtLogin };
+  });
 }
 
 function buildMenu() {
@@ -437,7 +582,35 @@ async function smokeTest() {
       sw.destroy();
     }
     report.printers = (await win.webContents.getPrintersAsync()).length;
-    report.ok = Boolean(report.rendered && report.bridge && report.slip);
+    // backup -> add a book -> restore -> the extra book is gone again
+    const folder = path.join(out, 'backups');
+    config.backupFolder = folder;
+    const saved = await backupNow();
+    await api('POST', '/books', { title: 'Added after the backup', format: 'Print', copy_count: 1 }, setup.token);
+    const before = (await api('GET', '/books')).total;
+    report.beforeRestore = { port, setup: (await api('GET', '/setup')).needs_setup };
+    const restored = saved.ok ? await restoreFrom(saved.path, { ask: false, win }) : { ok: false };
+    const after = (await api('GET', '/books')).total;
+    report.afterRestore = { port, setup: (await api('GET', '/setup')).needs_setup, me: (await api('GET', '/auth/me', null, setup.token)).role || 'no session' };
+    report.backup = { saved: saved.ok, file: saved.path && path.basename(saved.path), booksBeforeRestore: before, booksAfterRestore: after, restored: restored.ok };
+    const bad = path.join(out, 'not-a-backup.sqlite');
+    fs.writeFileSync(bad, 'hello');
+    report.backup.rejectsJunk = (await restoreFrom(bad, { ask: false, win })).ok === false;
+    report.backup.serverStillUp = await ping(port);
+    report.googleDrive = backups.findGoogleDrive();
+
+    // the librarian settings page with the desktop-only cards
+    await win.webContents.executeJavaScript(`sessionStorage.setItem('opac_token', ${JSON.stringify(setup.token)})`);
+    await win.loadURL(`${baseUrl()}/?check=settings#/admin/settings`);
+    await new Promise((r) => setTimeout(r, 3500));
+    report.settingsCards = await win.webContents.executeJavaScript(
+      "(() => { const t = document.body.innerText; const el = [...document.querySelectorAll('h3')].find((h) => h.textContent.includes('Backups')); if (el) el.scrollIntoView(); return t.includes('Backups & restore') && t.includes('Open OPAC when this computer starts') && t.includes('Google Drive'); })()"
+    );
+    await new Promise((r) => setTimeout(r, 600));
+    await win.webContents.executeJavaScript("(() => { const h = [...document.querySelectorAll('h3')].find((x) => x.textContent.includes('Share with other')); const m = document.querySelector('.main-body'); if (h && m) m.scrollTop = h.getBoundingClientRect().top + m.scrollTop - 90; })()");
+    await new Promise((r) => setTimeout(r, 500));
+    fs.writeFileSync(path.join(out, 'smoke-settings.png'), (await win.webContents.capturePage()).toPNG());
+    report.ok = Boolean(report.rendered && report.bridge && report.slip && saved.ok && restored.ok && after === before - 1 && report.backup.rejectsJunk && report.backup.serverStillUp && report.settingsCards);
   } catch (err) {
     report.error = err.stack || err.message;
   }
@@ -473,6 +646,7 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
     }
     if (SMOKE) { if (splash) splash.destroy(); await smokeTest(); return; }
     createMain();
+    startAutoBackup();
   });
 
   app.on('window-all-closed', () => { if (SMOKE) return; stopServer(); app.quit(); });

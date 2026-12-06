@@ -15,4 +15,13 @@ contextBridge.exposeInMainWorld('opacDesktop', {
   openKiosk: () => ipcRenderer.invoke('opac:openKiosk'),
   openDataFolder: () => ipcRenderer.invoke('opac:openDataFolder'),
   backupDatabase: () => ipcRenderer.invoke('opac:backup'),
+  backupStatus: () => ipcRenderer.invoke('opac:backupStatus'),
+  backupNow: () => ipcRenderer.invoke('opac:backupNow'),
+  setAutoBackup: (on) => ipcRenderer.invoke('opac:setAutoBackup', on),
+  useGoogleDrive: () => ipcRenderer.invoke('opac:useGoogleDrive'),
+  chooseBackupFolder: () => ipcRenderer.invoke('opac:chooseBackupFolder'),
+  openBackupFolder: () => ipcRenderer.invoke('opac:openBackupFolder'),
+  restoreDatabase: () => ipcRenderer.invoke('opac:restore'),
+  getStartup: () => ipcRenderer.invoke('opac:getStartup'),
+  setStartup: (on) => ipcRenderer.invoke('opac:setStartup', on),
 });

@@ -9,7 +9,7 @@ no XAMPP, MySQL or Docker.
 
 ## Install it in the library
 
-1. Copy `USTP-Library-OPAC-Setup-2.0.0.exe` to the library PC and run it.
+1. Copy `USTP-Library-OPAC-Setup-2.1.0.exe` to the library PC and run it.
    Windows may say *"Windows protected your PC"* because the installer is not code-signed:
    click **More info**, then **Run anyway**.
 2. Open **USTP Library OPAC** from the desktop. The first time, it asks you to create the
@@ -24,8 +24,18 @@ no XAMPP, MySQL or Docker.
 5. Optional: **Open kiosk window** (sidebar) turns this PC into a full-screen student catalog.
    Press **Ctrl + Shift + Q** to leave it.
 
-Data lives in `%APPDATA%\USTP Library OPAC` (database, logs). Use **Settings → Back up database**
-every week. Uninstalling keeps the data.
+Data lives in `%APPDATA%\USTP Library OPAC` (database, logs). Uninstalling keeps the data.
+
+### Backups to Google Drive, restore, start with Windows
+
+- Install **Google Drive for desktop** (free) on the library PC and sign in with the library's Google
+  account. OPAC finds it (the `G:\My Drive` folder) and saves a backup there **once a day** while it is
+  open; Google uploads it by itself. The newest 30 are kept. Any other folder works too
+  (**Settings → Backups & restore → Change…**).
+- **Restore from a backup…** checks the file, keeps a copy of the current data in
+  `%APPDATA%\USTP Library OPAC\backups`, swaps the backup in and reloads. Use it to move the catalog
+  from one computer to another.
+- **Settings → Startup → Open OPAC when this computer starts** so kiosks always find it running.
 
 ## Who can do what
 
@@ -86,5 +96,5 @@ composer install --no-dev --optimize-autoloader
 cd desktop
 npm install
 npm run dist           # stages app + php, then builds dist/USTP-Library-OPAC-Setup-<version>.exe
-npm run smoke          # optional: boots the app hidden, prints a test slip to PDF, quits
+npm run smoke          # optional: boots hidden, prints test A7 PDFs, backs up + restores, checks Settings
 ```
