@@ -25,6 +25,7 @@ function Art({ settings, setup }) {
         <div><Icon name="search" />Search by title, author, subject, ISBN or call number</div>
         <div><Icon name="mapPin" />See the exact shelf location and free copies</div>
         <div><Icon name="printer" />Print the official A7 reference assistance slip</div>
+        <div><Icon name="star" />Rate books, save favorites and keep your borrowing history</div>
       </div>
     </section>
   );

@@ -34,4 +34,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(PrintTransaction::class, 'user_id', 'id');
     }
+
+    public function ratings()
+    {
+        return $this->hasMany(BookRating::class, 'user_id', 'id');
+    }
+
+    public function favoriteBooks()
+    {
+        return $this->belongsToMany(Book::class, 'favorites', 'user_id', 'book_id')->withTimestamps();
+    }
 }

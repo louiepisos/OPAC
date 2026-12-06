@@ -33,10 +33,22 @@ every week. Uninstalling keeps the data.
 |---|---|---|---|
 | Search the catalog, see shelf and copies | yes | yes | yes |
 | Print a slip | yes (name + course asked), can be turned off | yes, uses their profile | yes, for walk-ins |
-| My slips, profile, password | | yes | |
+| Rate books (1–5 stars + short review), ♥ favorites | | yes | removes reviews |
+| My history (slips), profile, password | | yes | |
 | Books, copies, returns, authors, accounts, slip history, CSV export, settings | | | yes |
 
 Logins use tokens (Laravel Sanctum). The slip page only opens from a signed link.
+
+## Adding books fast (ISBN)
+
+Scan the barcode in **Books & copies → Add a book**. As soon as a valid ISBN is in the box the app asks
+Open Library and Google Books at the same time and fills in title, authors, publisher, year, subjects,
+cover and a suggested call number (Library of Congress or Dewey). Authors already in the catalog are
+linked, new ones are added on save. Scanning a book that is already in the catalog offers **Add 1 copy**.
+**Save & add next** keeps the form open for the next book. Answers are remembered for 30 days.
+
+Google Books limits lookups per internet connection. A free API key in **Settings → ISBN lookup** fixes that
+(console.cloud.google.com → enable "Books API" → Credentials → API key).
 
 ## The slip
 

@@ -44,6 +44,7 @@ async function req(path, { method = 'GET', body, raw = false } = {}) {
     const err = new Error(firstErrors.join(' ') || data.message || `Something went wrong (${res.status}).`);
     err.status = res.status;
     err.fields = data.errors || {};
+    err.data = data;
     throw err;
   }
   return data;
@@ -78,7 +79,18 @@ export const authorsApi = {
   delete: (id) => req(`/authors/${id}`, { method: 'DELETE' }),
 };
 export const subjectsApi = { list: () => req('/subjects') };
-export const isbnApi = { lookup: (isbn) => req(`/isbn/${encodeURIComponent(isbn)}`) };
+export const ratingsApi = {
+  list:   (bookId, p) => req(`/books/${bookId}/ratings` + query(p)),
+  rate:   (bookId, d) => req(`/books/${bookId}/rating`, { method: 'PUT', body: d }),
+  unrate: (bookId) => req(`/books/${bookId}/rating`, { method: 'DELETE' }),
+  remove: (ratingId) => req(`/ratings/${ratingId}`, { method: 'DELETE' }),
+};
+export const favoritesApi = {
+  list:   (p) => req('/my/favorites' + query(p)),
+  add:    (bookId) => req(`/books/${bookId}/favorite`, { method: 'POST' }),
+  remove: (bookId) => req(`/books/${bookId}/favorite`, { method: 'DELETE' }),
+};
+export const isbnApi = { lookup: (isbn, fresh = false) => req(`/isbn/${encodeURIComponent(isbn)}${fresh ? '?fresh=1' : ''}`) };
 export const slipsApi = {
   list:     (p) => req('/print-transactions' + query(p)),
   mine:     (p) => req('/my/print-slips' + query(p)),

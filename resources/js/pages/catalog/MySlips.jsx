@@ -26,8 +26,8 @@ export default function MySlips() {
   return (
     <div className="scroll">
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 24px 48px' }}>
-        <h1 className="serif" style={{ fontSize: 30, fontWeight: 600 }}>My slips</h1>
-        <p className="muted" style={{ marginBottom: 20 }}>Every reference assistance slip you printed. Print one again if you lost it.</p>
+        <h1 className="serif" style={{ fontSize: 30, fontWeight: 600 }}>My history</h1>
+        <p className="muted" style={{ marginBottom: 20 }}>Every book you requested with a reference slip. Print a slip again if you lost it.</p>
         <div className="card">
           {error && <Empty icon="alert" title="Could not load your slips">{error}</Empty>}
           {!data && !error && <Spinner />}

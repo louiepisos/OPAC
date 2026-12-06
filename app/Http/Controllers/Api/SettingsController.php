@@ -27,6 +27,7 @@ class SettingsController extends Controller
             'slip_orientation'  => 'sometimes|in:portrait,landscape',
             'allow_guest_slips' => 'sometimes|boolean',
             'courses'           => 'sometimes|nullable|string|max:1000',
+            'google_books_key'  => 'sometimes|nullable|string|max:120',
         ]);
 
         Setting::putMany(array_map(fn ($value) => $value ?? '', $data));

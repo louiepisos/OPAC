@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Author;
 use App\Models\Book;
+use App\Models\BookRating;
 use App\Models\Copy;
 use App\Models\PrintTransaction;
 use App\Models\User;
@@ -59,6 +60,16 @@ class StatsController extends Controller
             ->get(['book_id', 'title'])
             ->map(fn ($book) => ['book_id' => $book->book_id, 'title' => $book->title, 'total' => $book->total_copies_count]);
 
+        // best rated books (at least one rating)
+        $topRated = Book::withCount('ratings')
+            ->withAvg('ratings', 'rating')
+            ->has('ratings')
+            ->orderByDesc('ratings_avg_rating')
+            ->orderByDesc('ratings_count')
+            ->limit(5)
+            ->get(['book_id', 'title'])
+            ->map(fn ($b) => ['book_id' => $b->book_id, 'title' => $b->title, 'avg' => round((float) $b->ratings_avg_rating, 1), 'count' => $b->ratings_count]);
+
         $recent = PrintTransaction::with('book:book_id,title')
             ->latest('printed_at')
             ->latest('print_transaction_id')
@@ -87,6 +98,8 @@ class StatsController extends Controller
             'open_slips'       => PrintTransaction::whereNull('returned_at')->whereNotNull('copy_id')->count(),
             'daily'            => $daily,
             'top_books'        => $topBooks,
+            'top_rated'        => $topRated,
+            'total_ratings'    => BookRating::count(),
             'by_course'        => $byCourse,
             'out_of_copies'    => $outOfCopies,
             'recent'           => $recent,

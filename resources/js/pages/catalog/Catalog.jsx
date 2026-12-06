@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { booksApi, subjectsApi } from '../../lib/api';
-import { authorNames, counts, shelfOf } from '../../lib/util';
-import { Availability, BookCover, Drawer, Empty, Icon, Spinner, Stars, useUi } from '../../components/ui';
+import { booksApi, ratingsApi, subjectsApi } from '../../lib/api';
+import { authorNames, counts, initials, relativeDay, shelfOf } from '../../lib/util';
+import { Alert, Availability, BookCover, Drawer, Empty, Icon, RatingStars, Spinner, StarPicker, Stars, useUi } from '../../components/ui';
+import BookCard, { useFavorite } from '../../components/BookCard';
 import SlipDialog from '../../components/SlipDialog';
 
 const PER_PAGE = 24;
+
+export const isStudent = (user) => Boolean(user && user.role !== 'admin');
 
 export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
   const [q, setQ] = useState('');
@@ -30,7 +33,9 @@ export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
     const id = ++reqId.current;
     setLoading(true);
     setError('');
-    const [sortBy, dir] = sort === 'newest' ? ['created_at', 'desc'] : sort === 'year' ? ['publication_year', 'desc'] : ['title', 'asc'];
+    const [sortBy, dir] = {
+      newest: ['created_at', 'desc'], year: ['publication_year', 'desc'], rating: ['rating', 'desc'],
+    }[sort] || ['title', 'asc'];
     booksApi.list({ q: q.trim(), subject_id: subject?.subject_id, available: onlyAvailable ? 1 : '', sort: sortBy, dir, per_page: PER_PAGE, page })
       .then((r) => {
         if (id !== reqId.current) return;
@@ -44,7 +49,7 @@ export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
   useEffect(() => {
     const t = setTimeout(() => load(1), q ? 280 : 0);
     return () => clearTimeout(t);
-  }, [q, subject, onlyAvailable, sort]);
+  }, [q, subject, onlyAvailable, sort, user?.id]);
 
   function updateBook(next) {
     if (!next) return;
@@ -53,7 +58,7 @@ export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
 
   const heading = q.trim()
     ? `Results for “${q.trim()}”`
-    : subject ? subject.subject_name : 'All books';
+    : subject ? subject.subject_name : sort === 'rating' ? 'Top rated books' : 'All books';
 
   return (
     <div className="scroll">
@@ -90,6 +95,7 @@ export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
           <label className="check nowrap"><input type="checkbox" checked={onlyAvailable} onChange={(e) => setOnlyAvailable(e.target.checked)} />On the shelf now</label>
           <select className="input" style={{ width: 150, height: 34 }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
             <option value="title">Title A–Z</option>
+            <option value="rating">Top rated</option>
             <option value="newest">Newly added</option>
             <option value="year">Newest edition</option>
           </select>
@@ -107,19 +113,9 @@ export default function Catalog({ user, settings, onNeedSignIn, resetKey }) {
         )}
 
         <div className="book-grid">
-          {books.map((b) => {
-            const c = counts(b);
-            return (
-              <button key={b.book_id} className="book-card" onClick={() => setOpenId(b.book_id)}>
-                <BookCover book={b} />
-                <div>
-                  <div className="bt clamp-2">{b.title}</div>
-                  <div className="ba ellipsis">{authorNames(b) || 'Unknown author'}</div>
-                  <div className="bm"><Availability available={c.available} total={c.total} /></div>
-                </div>
-              </button>
-            );
-          })}
+          {books.map((b) => (
+            <BookCard key={b.book_id} book={b} onOpen={setOpenId} canFavorite={isStudent(user)} onChanged={updateBook} />
+          ))}
         </div>
 
         {meta && meta.current_page < meta.last_page && (
@@ -154,9 +150,16 @@ export function BookDetail({ id, user, settings, onClose, onChanged, onNeedSignI
     booksApi.get(id).then(setBook).catch((e) => setError(e.message));
   }, [id]);
 
+  function patch(next) {
+    setBook((b) => (b ? { ...b, ...next } : b));
+    onChanged?.(next);
+  }
+  const toggleFavorite = useFavorite(patch);
+
   const c = counts(book);
   const guestAllowed = settings?.allow_guest_slips !== '0';
   const mode = deskMode ? 'desk' : user ? 'student' : 'guest';
+  const fav = Number(book?.is_favorite) > 0;
 
   function request() {
     if (!user && !guestAllowed && !deskMode) {
@@ -185,6 +188,11 @@ export function BookDetail({ id, user, settings, onClose, onChanged, onNeedSignI
         label="Book details"
         footer={book && <>
           {extraActions?.(book, setBook)}
+          {isStudent(user) && !deskMode && (
+            <button className={`btn btn-lg ${fav ? 'fav-on' : ''}`} onClick={() => toggleFavorite(book)} aria-pressed={fav}>
+              <Icon name="heart" />{fav ? 'In favorites' : 'Favorite'}
+            </button>
+          )}
           <button className="btn btn-gold btn-lg" disabled={c.available <= 0} onClick={request}>
             <Icon name="printer" />{c.available > 0 ? (deskMode ? 'Issue slip' : 'Request & print slip') : 'All copies are out'}
           </button>
@@ -204,6 +212,12 @@ export function BookDetail({ id, user, settings, onClose, onChanged, onNeedSignI
                   <Availability available={c.available} total={c.total} />
                   {c.out > 0 && <span className="badge badge-amber">{c.out} out on slips</span>}
                 </div>
+                {Number(book.ratings_count) > 0 && (
+                  <div className="copies-line">
+                    <RatingStars value={book.ratings_avg_rating} />
+                    <span className="muted" style={{ fontSize: 13 }}>{Number(book.ratings_avg_rating).toFixed(1)} · {book.ratings_count} rating{Number(book.ratings_count) === 1 ? '' : 's'}</span>
+                  </div>
+                )}
               </div>
             </div>
             {shelfOf(book) && (
@@ -215,6 +229,7 @@ export function BookDetail({ id, user, settings, onClose, onChanged, onNeedSignI
               </dl>
             )}
             {book.description && <p className="desc">{book.description}</p>}
+            <Reviews book={book} user={user} deskMode={deskMode} onSummary={patch} onNeedSignIn={onNeedSignIn} />
           </div>
         )}
       </Drawer>
@@ -225,9 +240,116 @@ export function BookDetail({ id, user, settings, onClose, onChanged, onNeedSignI
           mode={mode}
           settings={settings}
           onClose={() => setAsking(false)}
-          onDone={(next) => { if (next) { setBook((b) => ({ ...b, ...next })); onChanged?.(next); } }}
+          onDone={(next) => { if (next) patch(next); }}
         />
       )}
     </>
+  );
+}
+
+// stars and short reviews from students
+function Reviews({ book, user, deskMode, onSummary, onNeedSignIn }) {
+  const [list, setList] = useState(null);
+  const [stars, setStars] = useState(book.my_rating || 0);
+  const [text, setText] = useState(book.my_review || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { toast, confirm } = useUi();
+  const canRate = isStudent(user) && !deskMode;
+  const count = Number(book.ratings_count || 0);
+
+  function load(page = 1) {
+    ratingsApi.list(book.book_id, { page, per_page: 5 })
+      .then((r) => setList((prev) => (page === 1 || !prev ? r : { ...r, data: [...prev.data, ...r.data] })))
+      .catch(() => setList({ data: [], total: 0 }));
+  }
+  useEffect(() => { load(1); }, [book.book_id]);
+
+  async function save() {
+    if (!stars) { setError('Pick from 1 to 5 stars first.'); return; }
+    setSaving(true); setError('');
+    try {
+      const summary = await ratingsApi.rate(book.book_id, { rating: stars, review: text.trim() || null });
+      onSummary(summary);
+      load(1);
+      toast(book.my_rating ? 'Your rating was updated.' : 'Thanks for rating this book!');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeMine() {
+    const summary = await ratingsApi.unrate(book.book_id);
+    onSummary(summary);
+    setStars(0); setText('');
+    load(1);
+    toast('Your rating was removed.');
+  }
+
+  async function removeReview(r) {
+    const ok = await confirm({ title: 'Remove this review?', message: `The rating and review by ${r.name} will be deleted.`, confirmLabel: 'Remove review', danger: true });
+    if (!ok) return;
+    try {
+      onSummary(await ratingsApi.remove(r.rating_id));
+      load(1);
+      toast('Review removed.');
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  return (
+    <section className="reviews">
+      <h3>Ratings & reviews</h3>
+      <div className="rating-summary">
+        <span className="big">{count ? Number(book.ratings_avg_rating).toFixed(1) : '–'}</span>
+        <div>
+          <RatingStars value={book.ratings_avg_rating || 0} size={18} />
+          <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{count ? `${count} student rating${count === 1 ? '' : 's'}` : 'No ratings yet'}</div>
+        </div>
+      </div>
+
+      {canRate && (
+        <div className="my-rating">
+          <span className="lbl">{book.my_rating ? 'Your rating' : 'Rate this book'}</span>
+          <StarPicker value={stars} onChange={(n) => { setStars(n); setError(''); }} />
+          <textarea className="input" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder="Say what you liked or didn't (optional)" />
+          <Alert>{error}</Alert>
+          <div className="row">
+            <button className="btn btn-primary btn-sm" onClick={save} disabled={saving}><Icon name="check" />{saving ? 'Saving…' : book.my_rating ? 'Update rating' : 'Post rating'}</button>
+            {book.my_rating && <button className="btn btn-sm btn-ghost" onClick={removeMine}>Remove my rating</button>}
+          </div>
+        </div>
+      )}
+      {!user && !deskMode && (
+        <div className="my-rating">
+          <span className="lbl">Read this book?</span>
+          <div className="muted" style={{ fontSize: 13.5 }}>Sign in to rate it and save it to your favorites.</div>
+          <div><button className="btn btn-sm" onClick={onNeedSignIn}><Icon name="login" />Sign in</button></div>
+        </div>
+      )}
+
+      {list && list.data.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          {list.data.map((r) => (
+            <div key={r.rating_id} className="review">
+              <div className="review-head">
+                <span className="avatar">{initials(r.name)}</span>
+                <div className="grow">
+                  <b>{r.name}{r.mine && <span> · you</span>}</b>
+                  <div><span>{[r.course, relativeDay(r.updated_at)].filter(Boolean).join(' · ')}</span></div>
+                </div>
+                <RatingStars value={r.rating} size={14} />
+                {deskMode && <button className="icon-btn" onClick={() => removeReview(r)} title="Remove review" aria-label="Remove review"><Icon name="trash" /></button>}
+              </div>
+              {r.review && <p>{r.review}</p>}
+            </div>
+          ))}
+          {list.current_page < list.last_page && (
+            <button className="btn btn-sm btn-ghost" onClick={() => load(list.current_page + 1)}>More reviews</button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

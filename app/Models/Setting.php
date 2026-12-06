@@ -25,6 +25,7 @@ class Setting extends Model
         'slip_orientation'  => 'portrait',
         'allow_guest_slips' => '1',
         'courses'           => 'BSIT, BTLE, BAT, BSA, Faculty, Staff, Visitor',
+        'google_books_key'  => '',
     ];
 
     public const PUBLIC_KEYS = [

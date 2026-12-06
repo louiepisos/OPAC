@@ -17,7 +17,7 @@ class BookController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = self::inventoryQuery();
+        $query = self::inventoryQuery(auth('sanctum')->user());
 
         if ($s   = trim((string) $request->query('q'))) $query->search($s);
         if ($request->boolean('available'))
@@ -31,18 +31,31 @@ class BookController extends Controller
         if ($srid = $request->query('series_id'))
             $query->whereHas('series', fn($q) => $q->where('series_id', $srid));
 
-        $sort = in_array($request->query('sort'), ['title','publication_year','created_at'])
-            ? $request->query('sort') : 'title';
-        $query->orderBy($sort, $request->query('dir') === 'desc' ? 'desc' : 'asc');
+        if ($request->query('sort') === 'rating') {
+            // best rated first, books without ratings last
+            $query->orderByDesc('ratings_avg_rating')->orderByDesc('ratings_count')->orderBy('title');
+        } else {
+            $sort = in_array($request->query('sort'), ['title','publication_year','created_at'])
+                ? $request->query('sort') : 'title';
+            $query->orderBy($sort, $request->query('dir') === 'desc' ? 'desc' : 'asc');
+        }
 
         return response()->json($query->paginate(min((int) $request->query('per_page', 20), 100)));
     }
 
     public function show(int $id): JsonResponse
     {
-        return response()->json(
-            $this->bookWithInventory($id)
-        );
+        $user = auth('sanctum')->user();
+        $book = self::inventoryQuery($user)->findOrFail($id);
+
+        // the signed in student's own stars and review, to fill the form
+        if ($user) {
+            $mine = $book->ratings()->where('user_id', $user->id)->first();
+            $book->setAttribute('my_rating', optional($mine)->rating);
+            $book->setAttribute('my_review', optional($mine)->review);
+        }
+
+        return response()->json($book);
     }
 
     public function store(Request $request): JsonResponse
@@ -202,15 +215,24 @@ class BookController extends Controller
         return response()->json($this->bookWithInventory($book->book_id));
     }
 
-    // a book with its authors, copies and the three inventory counts
-    public static function inventoryQuery()
+    // a book with its authors, copies, the three inventory counts and its stars.
+    // with a signed in user it also says if the book is one of their favorites.
+    public static function inventoryQuery($user = null)
     {
-        return Book::with(['authors','publisher','subjects','series','copies'])
+        $query = Book::with(['authors','publisher','subjects','series','copies'])
             ->withCount([
                 'copies as total_copies_count',
                 'copies as available_copies_count' => fn($q) => $q->where('status','Available'),
                 'copies as borrowed_copies_count'  => fn($q) => $q->where('status','Checked Out'),
-            ]);
+                'ratings',
+            ])
+            ->withAvg('ratings', 'rating');
+
+        if ($user) {
+            $query->withCount(['favoritedBy as is_favorite' => fn($q) => $q->where('favorites.user_id', $user->id)]);
+        }
+
+        return $query;
     }
 
     private function bookWithInventory(int $id): Book

@@ -69,6 +69,16 @@ export default function Settings({ onSettings }) {
               </div>
             </section>
 
+            <section className="card">
+              <div className="card-head"><Icon name="scan" width={18} height={18} /><h3 className="grow">ISBN lookup</h3></div>
+              <div className="card-pad stack">
+                <div className="muted" style={{ fontSize: 13.5 }}>Scanning an ISBN asks Open Library and Google Books for the title, authors, cover and call number. Without a key, Google allows only a few lookups per day for the whole school connection.</div>
+                <Field label="Google Books API key (optional)" hint="Free: console.cloud.google.com → enable “Books API” → Credentials → Create API key. Paste it here.">
+                  <input className="input mono" value={s.google_books_key || ''} onChange={set('google_books_key')} placeholder="AIza…" autoComplete="off" spellCheck={false} />
+                </Field>
+              </div>
+            </section>
+
             <PasswordCard />
           </div>
 

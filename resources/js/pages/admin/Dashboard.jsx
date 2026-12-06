@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { statsApi } from '../../lib/api';
 import { relativeDay } from '../../lib/util';
-import { Empty, Icon, Spinner } from '../../components/ui';
+import { Empty, Icon, RatingStars, Spinner } from '../../components/ui';
 import { PageHead } from './AdminApp';
 
 export default function Dashboard({ user, go }) {
@@ -128,6 +128,24 @@ function DashboardBody({ s, go }) {
                         <div className="meter"><i style={{ width: `${(c.total / Math.max(1, s.by_course[0].total)) * 100}%`, background: 'var(--gold)' }} /></div>
                       </div>
                       <b>{c.total}</b>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+          <section className="card">
+            <div className="card-head"><h3 className="grow">Top rated by students</h3><span className="sub">{s.total_ratings} rating{s.total_ratings === 1 ? '' : 's'}</span></div>
+            <div className="card-pad" style={{ paddingTop: 6, paddingBottom: 8 }}>
+              {s.top_rated.length === 0 ? <div className="muted" style={{ padding: '10px 0' }}>Shows up when students start rating books.</div> : (
+                <div className="rank">
+                  {s.top_rated.map((b) => (
+                    <div key={b.book_id} className="rank-row" style={{ gridTemplateColumns: '1fr auto' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="ellipsis" style={{ fontWeight: 600 }}>{b.title}</div>
+                        <div className="t-sub">{b.count} rating{b.count === 1 ? '' : 's'}</div>
+                      </div>
+                      <span className="row" style={{ gap: 6 }}><RatingStars value={b.avg} size={13} /><b>{b.avg.toFixed(1)}</b></span>
                     </div>
                   ))}
                 </div>

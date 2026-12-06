@@ -70,6 +70,16 @@ class Book extends Model
         return $this->hasMany(PrintTransaction::class, 'book_id', 'book_id');
     }
 
+    public function ratings(): HasMany
+    {
+        return $this->hasMany(BookRating::class, 'book_id', 'book_id');
+    }
+
+    public function favoritedBy(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'favorites', 'book_id', 'user_id')->withTimestamps();
+    }
+
     public function scopeSearch(Builder $query, string $term): Builder
     {
         return $query->where(function ($q) use ($term) {

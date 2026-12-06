@@ -41,7 +41,64 @@ const PATHS = {
   monitor: <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></>,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" />,
+  star: <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" />,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
 };
+
+const STAR_PATH = 'm12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z';
+
+/* ---------- stars: show a rating (can be 3.5) ---------- */
+export function RatingStars({ value = 0, size = 15 }) {
+  const pct = Math.max(0, Math.min(100, (Number(value) / 5) * 100));
+  const row = (cls) => (
+    <span className={cls}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <svg key={i} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path d={STAR_PATH} /></svg>
+      ))}
+    </span>
+  );
+  return (
+    <span className="rstars" role="img" aria-label={`${Number(value).toFixed(1)} out of 5 stars`}>
+      {row('rstars-bg')}
+      <span className="rstars-fg" style={{ width: `${pct}%` }}>{row('')}</span>
+    </span>
+  );
+}
+
+// a small "★ 4.5 (12)" for book cards and lists
+export function RatingBadge({ book }) {
+  const count = Number(book?.ratings_count || 0);
+  if (!count) return null;
+  return (
+    <span className="rating-badge" title={`${count} rating${count === 1 ? '' : 's'}`}>
+      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d={STAR_PATH} /></svg>
+      {Number(book.ratings_avg_rating || 0).toFixed(1)}<small>({count})</small>
+    </span>
+  );
+}
+
+/* ---------- stars: pick a rating ---------- */
+const STAR_WORDS = ['', 'Did not like it', 'It was okay', 'Liked it', 'Really liked it', 'Loved it'];
+export function StarPicker({ value = 0, onChange, size = 30 }) {
+  const [hover, setHover] = useState(0);
+  const shown = hover || value;
+  return (
+    <div className="star-picker">
+      <div role="radiogroup" aria-label="Your rating" onMouseLeave={() => setHover(0)}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button
+            key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n === 1 ? '' : 's'}`}
+            className={n <= shown ? 'on' : ''} onMouseEnter={() => setHover(n)} onClick={() => onChange(n)}
+          >
+            <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path d={STAR_PATH} /></svg>
+          </button>
+        ))}
+      </div>
+      <span className="star-word">{STAR_WORDS[shown] || 'Tap a star'}</span>
+    </div>
+  );
+}
 
 export function Icon({ name, size, ...rest }) {
   return (

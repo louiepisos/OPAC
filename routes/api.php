@@ -3,9 +3,11 @@ use App\Http\Controllers\Api\AuthorController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookController;
 use App\Http\Controllers\Api\CopyController;
+use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\IsbnLookupController;
 use App\Http\Controllers\Api\PrintSlipController;
 use App\Http\Controllers\Api\PublisherController;
+use App\Http\Controllers\Api\RatingController;
 use App\Http\Controllers\Api\SeriesController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\SetupController;
@@ -28,6 +30,7 @@ Route::prefix('v1')->group(function () {
     Route::get('subjects',        [SubjectController::class, 'index']);
     Route::get('series',          [SeriesController::class, 'index']);
     Route::get('publishers',      [PublisherController::class, 'index']);
+    Route::get('books/{id}/ratings', [RatingController::class, 'index'])->whereNumber('id');
 
     // guests can print a slip too when the librarian allows it (checked inside)
     Route::post('books/{id}/print-slip', [PrintSlipController::class, 'store'])->whereNumber('id');
@@ -39,6 +42,13 @@ Route::prefix('v1')->group(function () {
         Route::post('auth/password', [AuthController::class, 'changePassword']);
         Route::post('auth/logout',   [AuthController::class, 'logout']);
         Route::get ('my/print-slips', [PrintSlipController::class, 'mine']);
+
+        // students rate books and keep favorites
+        Route::put   ('books/{id}/rating',   [RatingController::class, 'upsert'])->whereNumber('id');
+        Route::delete('books/{id}/rating',   [RatingController::class, 'destroyMine'])->whereNumber('id');
+        Route::get   ('my/favorites',        [FavoriteController::class, 'index']);
+        Route::post  ('books/{id}/favorite', [FavoriteController::class, 'store'])->whereNumber('id');
+        Route::delete('books/{id}/favorite', [FavoriteController::class, 'destroy'])->whereNumber('id');
     });
 
     // librarian only
@@ -48,6 +58,7 @@ Route::prefix('v1')->group(function () {
         Route::put('settings', [SettingsController::class, 'update']);
 
         Route::get('isbn/{isbn}', [IsbnLookupController::class, 'show']);
+        Route::delete('ratings/{id}', [RatingController::class, 'destroy'])->whereNumber('id');
 
         Route::post  ('books',          [BookController::class, 'store']);
         Route::put   ('books/{id}',     [BookController::class, 'update'])->whereNumber('id');

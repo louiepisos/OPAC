@@ -10,6 +10,22 @@ export function normalizeIsbn(value) {
   return String(value || '').replace(/[^0-9Xx]/g, '').toUpperCase();
 }
 
+// true when a 10 or 13 digit isbn has the right check digit (so it's not a typo)
+export function isValidIsbn(value) {
+  const s = normalizeIsbn(value);
+  if (/^\d{9}[\dX]$/.test(s)) {
+    const sum = [...s].reduce((acc, ch, i) => acc + (ch === 'X' ? 10 : Number(ch)) * (10 - i), 0);
+    return sum % 11 === 0;
+  }
+  if (/^\d{13}$/.test(s)) {
+    const sum = [...s.slice(0, 12)].reduce((acc, ch, i) => acc + Number(ch) * (i % 2 ? 3 : 1), 0);
+    return (10 - (sum % 10)) % 10 === Number(s[12]);
+  }
+  return false;
+}
+
+export const nameKey = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+
 export function shelfOf(book) {
   if (!book) return '';
   if (book.shelf_location) return book.shelf_location;

@@ -3,13 +3,16 @@ import { initials } from '../../lib/util';
 import { Icon, LogoTile } from '../../components/ui';
 import Catalog from './Catalog';
 import MySlips from './MySlips';
+import Favorites from './Favorites';
 import Profile from './Profile';
 
 const IDLE_MS = 3 * 60 * 1000;
 
 // what students and guests (and kiosk pcs) see
 export default function CatalogApp({ user, settings, route, go, onSignOut, onSignIn, onUserUpdated, kiosk }) {
-  const page = user && ['my-slips', 'profile'].includes(route[0]) ? route[0] : 'catalog';
+  // 'my-slips' is the old name of the history page
+  const wanted = route[0] === 'my-slips' ? 'history' : route[0];
+  const page = user && ['favorites', 'history', 'profile'].includes(wanted) ? wanted : 'catalog';
   const [resetKey, setResetKey] = useState(0);
   const timer = useRef(null);
 
@@ -31,7 +34,7 @@ export default function CatalogApp({ user, settings, route, go, onSignOut, onSig
   }, [kiosk, user]);
 
   const nav = [['catalog', 'Catalog', 'search']];
-  if (user) nav.push(['my-slips', 'My slips', 'slip'], ['profile', 'Profile', 'user']);
+  if (user && user.role !== 'admin') nav.push(['favorites', 'Favorites', 'heart'], ['history', 'My history', 'history'], ['profile', 'Profile', 'user']);
 
   return (
     <div className="app-col">
@@ -60,7 +63,8 @@ export default function CatalogApp({ user, settings, route, go, onSignOut, onSig
         </div>
       </header>
       {page === 'catalog' && <Catalog user={user} settings={settings} onNeedSignIn={onSignIn} resetKey={resetKey} />}
-      {page === 'my-slips' && <MySlips />}
+      {page === 'favorites' && <Favorites user={user} settings={settings} go={go} />}
+      {page === 'history' && <MySlips />}
       {page === 'profile' && <Profile user={user} settings={settings} onUpdated={onUserUpdated} />}
     </div>
   );
