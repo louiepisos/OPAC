@@ -21,10 +21,12 @@ class PrintTransaction extends Model
         'year',
         'material_type',
         'printed_at',
+        'returned_at',
     ];
 
     protected $casts = [
         'printed_at' => 'datetime',
+        'returned_at' => 'datetime',
     ];
 
     public function book(): BelongsTo

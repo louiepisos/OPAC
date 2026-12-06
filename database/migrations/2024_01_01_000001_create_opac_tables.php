@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 // PostgreSQL-compatible migration.
 // publication_year uses smallInteger  (no YEAR type in PostgreSQL)

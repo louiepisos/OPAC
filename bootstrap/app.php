@@ -52,4 +52,19 @@ $app->singleton(
 |
 */
 
+// the installed desktop app keeps its writable files (logs, cache,
+// sessions) in the user's appdata folder, not in program files
+if ($storage = $_SERVER['OPAC_STORAGE_PATH'] ?? $_ENV['OPAC_STORAGE_PATH'] ?? getenv('OPAC_STORAGE_PATH')) {
+    $app->useStoragePath($storage);
+}
+
+// laravel 8 only treats paths starting with a slash as absolute cache
+// paths, so teach it windows drive letters too (C:\...)
+if (PHP_OS_FAMILY === 'Windows') {
+    foreach (range('A', 'Z') as $drive) {
+        $app->addAbsoluteCachePathPrefix($drive . ':');
+        $app->addAbsoluteCachePathPrefix(strtolower($drive) . ':');
+    }
+}
+
 return $app;

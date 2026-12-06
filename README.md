@@ -1,64 +1,78 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400"></a></p>
+# USTP Library OPAC
 
-<p align="center">
-<a href="https://travis-ci.org/laravel/framework"><img src="https://travis-ci.org/laravel/framework.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Online Public Access Catalog for the USTP library. Students search the catalog, see the shelf
+and free copies, and print the official **Reference Assistance Slip (FM-USTP-LIB-02) on A7 paper**.
+The librarian manages books, copies, slips, accounts and the slip header.
 
-## About Laravel
+It ships as a **Windows app** with its own PHP and a SQLite database, so the library PC needs
+no XAMPP, MySQL or Docker.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Install it in the library
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+1. Copy `USTP-Library-OPAC-Setup-2.0.0.exe` to the library PC and run it.
+   Windows may say *"Windows protected your PC"* because the installer is not code-signed:
+   click **More info**, then **Run anyway**.
+2. Open **USTP Library OPAC** from the desktop. The first time, it asks you to create the
+   librarian account and type the campus name.
+3. In **Settings**:
+   - choose the slip printer and load **A7 paper (74 × 105 mm)**,
+   - pick portrait or landscape,
+   - turn on **Print straight to the printer** if you don't want a print dialog every time.
+4. Optional: tick **Share with other library PCs**. Student/kiosk PCs on the same network open
+   the address shown there in any browser. Windows asks once to allow it through the firewall:
+   choose *Private networks*.
+5. Optional: **Open kiosk window** (sidebar) turns this PC into a full-screen student catalog.
+   Press **Ctrl + Shift + Q** to leave it.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Data lives in `%APPDATA%\USTP Library OPAC` (database, logs). Use **Settings → Back up database**
+every week. Uninstalling keeps the data.
 
-## Learning Laravel
+## Who can do what
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+| | Guest / kiosk | Student | Librarian |
+|---|---|---|---|
+| Search the catalog, see shelf and copies | yes | yes | yes |
+| Print a slip | yes (name + course asked), can be turned off | yes, uses their profile | yes, for walk-ins |
+| My slips, profile, password | | yes | |
+| Books, copies, returns, authors, accounts, slip history, CSV export, settings | | | yes |
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains over 1500 video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Logins use tokens (Laravel Sanctum). The slip page only opens from a signed link.
 
-## Laravel Sponsors
+## The slip
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the Laravel [Patreon page](https://patreon.com/taylorotwell).
+`resources/views/print-slip.blade.php`. A7 portrait is 74 × 105 mm, landscape 105 × 74 mm.
+The desktop app sends that exact paper size to the printer driver (`desktop/main.cjs`, `printSlip`).
+In a normal browser the page sets `@page { size: 74mm 105mm }`, so pick A7 in the print dialog.
+The header text (document code, revision, effective date, campus) is editable in Settings.
+The logo is `public/images/ustp-logo.png`.
 
-### Premium Partners
+## Develop
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Cubet Techno Labs](https://cubettech.com)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[Many](https://www.many.co.uk)**
-- **[Webdock, Fast VPS Hosting](https://www.webdock.io/en)**
-- **[DevSquad](https://devsquad.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[OP.GG](https://op.gg)**
-- **[WebReinvent](https://webreinvent.com/?utm_source=laravel&utm_medium=github&utm_campaign=patreon-sponsors)**
-- **[Lendio](https://lendio.com)**
+Needs PHP 8.2 (with `pdo_sqlite`), Composer and Node 20+.
 
-## Contributing
+```bash
+composer install
+npm install
+npm run build          # or: npm run dev
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Run against SQLite without touching `.env` (Git Bash):
 
-## Code of Conduct
+```bash
+export DB_CONNECTION=sqlite DB_DATABASE="$PWD/database/opac.sqlite" APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')
+touch database/opac.sqlite
+php -d extension=pdo_sqlite artisan migrate
+php -d extension=pdo_sqlite -S 127.0.0.1:8123 -t public server.php
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+The Docker setup (`docker compose up`) still works with MySQL.
 
-## Security Vulnerabilities
+## Build the Windows installer
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+composer install --no-dev --optimize-autoloader
+cd desktop
+npm install
+npm run dist           # stages app + php, then builds dist/USTP-Library-OPAC-Setup-<version>.exe
+npm run smoke          # optional: boots the app hidden, prints a test slip to PDF, quits
+```

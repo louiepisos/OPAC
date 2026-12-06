@@ -12,7 +12,7 @@ class Book extends Model
     protected $primaryKey = 'book_id';
 
     protected $fillable = [
-        'title','subtitle','isbn','publisher_id',
+        'title','subtitle','isbn','call_number','publisher_id',
         'publication_year','published_date','edition','description',
         'cover_image_url','language','format',
     ];
@@ -76,6 +76,7 @@ class Book extends Model
             $q->where('title', 'like', "%{$term}%")
               ->orWhere('subtitle', 'like', "%{$term}%")
               ->orWhere('isbn', 'like', "%{$term}%")
+              ->orWhere('call_number', 'like', "%{$term}%")
               ->orWhereHas('copies', fn($c) => $c->where('location', 'like', "%{$term}%"))
               ->orWhereHas('authors', fn($a) => $a->where('name', 'like', "%{$term}%"))
               ->orWhereHas('subjects', fn($s) => $s->where('subject_name', 'like', "%{$term}%"))

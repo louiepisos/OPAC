@@ -1,67 +1,102 @@
 const BASE = '/api/v1';
+const TOKEN_KEY = 'opac_token';
 
-async function req(path, opts = {}) {
-  const res = await fetch(BASE + path, {
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    ...opts,
-  });
+// the sign in token lives in sessionStorage, so closing the window
+// on a shared library pc signs the person out
+export const session = {
+  get token() { return sessionStorage.getItem(TOKEN_KEY); },
+  set(token) { token ? sessionStorage.setItem(TOKEN_KEY, token) : sessionStorage.removeItem(TOKEN_KEY); },
+};
+
+let onExpired = () => {};
+export function whenSessionExpires(fn) { onExpired = fn; }
+
+function query(params = {}) {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false));
+  const qs = new URLSearchParams(clean).toString();
+  return qs ? `?${qs}` : '';
+}
+
+async function req(path, { method = 'GET', body, raw = false } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (session.token) headers.Authorization = `Bearer ${session.token}`;
+
+  let res;
+  try {
+    res = await fetch(BASE + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new Error('Cannot reach the library server. Check that the OPAC app is running.');
+  }
+
+  if (raw && res.ok) return res;
+
   const text = await res.text();
   let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { message: text || res.statusText };
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text || res.statusText }; }
+
+  if (res.status === 401 && session.token && !path.startsWith('/auth/login')) {
+    session.set(null);
+    onExpired();
   }
   if (!res.ok) {
-    const validation = data.errors
-      ? Object.values(data.errors).flat().join(' ')
-      : '';
-    throw new Error(validation || data.message || res.statusText);
+    const firstErrors = data.errors ? Object.values(data.errors).map((list) => list[0]) : [];
+    const err = new Error(firstErrors.join(' ') || data.message || `Something went wrong (${res.status}).`);
+    err.status = res.status;
+    err.fields = data.errors || {};
+    throw err;
   }
   return data;
 }
 
+export const setupApi = {
+  status: () => req('/setup'),
+  create: (d) => req('/setup', { method: 'POST', body: d }),
+};
+export const authApi = {
+  login:    (d) => req('/auth/login', { method: 'POST', body: d }),
+  register: (d) => req('/auth/register', { method: 'POST', body: d }),
+  me:       () => req('/auth/me'),
+  update:   (d) => req('/auth/me', { method: 'PUT', body: d }),
+  password: (d) => req('/auth/password', { method: 'POST', body: d }),
+  logout:   () => req('/auth/logout', { method: 'POST' }),
+};
 export const booksApi = {
-  list:   (p = {}) => req('/books?' + new URLSearchParams(p)),
-  get:    (id)     => req(`/books/${id}`),
-  create: (d)      => req('/books',  { method: 'POST',   body: JSON.stringify(d) }),
-  update: (id, d)  => req(`/books/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
-  delete: (id)     => req(`/books/${id}`, { method: 'DELETE' }),
-  manualPrintCopy: (id) => req(`/books/${id}/manual-print-copy`, { method: 'POST' }),
+  list:   (p) => req('/books' + query(p)),
+  get:    (id) => req(`/books/${id}`),
+  create: (d) => req('/books', { method: 'POST', body: d }),
+  update: (id, d) => req(`/books/${id}`, { method: 'PUT', body: d }),
+  delete: (id) => req(`/books/${id}`, { method: 'DELETE' }),
+  markOut: (id) => req(`/books/${id}/manual-print-copy`, { method: 'POST' }),
   returnCopy: (id) => req(`/books/${id}/return-copy`, { method: 'POST' }),
 };
 export const authorsApi = {
-  list:   (p = {}) => req('/authors?' + new URLSearchParams(p)),
-  get:    (id)     => req(`/authors/${id}`),
-  create: (d)      => req('/authors', { method: 'POST', body: JSON.stringify(d) }),
-  update: (id, d)  => req(`/authors/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
-  delete: (id)     => req(`/authors/${id}`, { method: 'DELETE' }),
+  list:   (p) => req('/authors' + query(p)),
+  get:    (id) => req(`/authors/${id}`),
+  create: (d) => req('/authors', { method: 'POST', body: d }),
+  update: (id, d) => req(`/authors/${id}`, { method: 'PUT', body: d }),
+  delete: (id) => req(`/authors/${id}`, { method: 'DELETE' }),
 };
-export const publishersApi = {
-  list:   (p = {}) => req('/publishers?' + new URLSearchParams(p)),
-  create: (d)      => req('/publishers', { method: 'POST', body: JSON.stringify(d) }),
-  update: (id, d)  => req(`/publishers/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
-  delete: (id)     => req(`/publishers/${id}`, { method: 'DELETE' }),
+export const subjectsApi = { list: () => req('/subjects') };
+export const isbnApi = { lookup: (isbn) => req(`/isbn/${encodeURIComponent(isbn)}`) };
+export const slipsApi = {
+  list:     (p) => req('/print-transactions' + query(p)),
+  mine:     (p) => req('/my/print-slips' + query(p)),
+  create:   (bookId, d) => req(`/books/${bookId}/print-slip`, { method: 'POST', body: d }),
+  returned: (id) => req(`/print-transactions/${id}/return`, { method: 'POST' }),
+  exportCsv: async (p) => {
+    const res = await req('/print-transactions/export' + query(p), { raw: true });
+    return res.blob();
+  },
 };
-export const subjectsApi = {
-  list: () => req('/subjects'),
-};
-export const isbnApi = {
-  lookup: (isbn) => req(`/isbn/${encodeURIComponent(isbn)}`),
-};
-export const printSlipsApi = {
-  list:   (p = {}) => req('/print-transactions?' + new URLSearchParams(p)),
-  create: (bookId, d) => req(`/books/${bookId}/print-slip`, { method: 'POST', body: JSON.stringify(d) }),
-};
-export const statsApi = {
-  get: () => req('/stats'),
+export const statsApi = { get: () => req('/stats') };
+export const settingsApi = {
+  get:    () => req('/settings'),
+  update: (d) => req('/settings', { method: 'PUT', body: d }),
 };
 export const usersApi = {
-  list:   (p = {}) => req('/users?' + new URLSearchParams(p)),
-  create: (d)      => req('/users', { method: 'POST', body: JSON.stringify(d) }),
-  delete: (id)     => req(`/users/${id}`, { method: 'DELETE' }),
-};
-export const authApi = {
-  login:    (d) => req('/auth/login',    { method: 'POST', body: JSON.stringify(d) }),
-  register: (d) => req('/auth/register', { method: 'POST', body: JSON.stringify(d) }),
+  list:   (p) => req('/users' + query(p)),
+  create: (d) => req('/users', { method: 'POST', body: d }),
+  update: (id, d) => req(`/users/${id}`, { method: 'PUT', body: d }),
+  delete: (id) => req(`/users/${id}`, { method: 'DELETE' }),
 };

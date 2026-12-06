@@ -1,22 +1,44 @@
+@php
+    // vite assets: use the dev server when `npm run dev` is running (public/hot),
+    // otherwise the built files listed in public/build/manifest.json
+    $hotFile = public_path('hot');
+    $devServer = is_file($hotFile) ? rtrim(trim(file_get_contents($hotFile)), '/') : null;
+    $entry = null;
+    if (!$devServer) {
+        $manifestPath = public_path('build/manifest.json');
+        $manifest = is_file($manifestPath) ? json_decode(file_get_contents($manifestPath), true) : [];
+        $entry = $manifest['resources/js/app.jsx'] ?? null;
+    }
+@endphp
 <!DOCTYPE html>
-<html lang="en" style="height:100%;margin:0;padding:0">
+<html lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>OPAC</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; width: 100%; overflow: hidden; font-family: 'DM Sans', sans-serif; }
-    #app { height: 100%; width: 100%; display: flex; flex-direction: column; }
-  </style>
-  @client
-  @react
-  @vite('resources/js/app.jsx')
+  <meta name="theme-color" content="#1D1B52"/>
+  <title>{{ config('app.name') }}</title>
+  <link rel="icon" type="image/png" href="/images/favicon-64.png"/>
+  @if ($devServer)
+    <script type="module">
+      import RefreshRuntime from '{{ $devServer }}/@react-refresh'
+      RefreshRuntime.injectIntoGlobalHook(window)
+      window.$RefreshReg$ = () => {}
+      window.$RefreshSig$ = () => (type) => type
+      window.__vite_plugin_react_preamble_installed__ = true
+    </script>
+    <script type="module" src="{{ $devServer }}/@vite/client"></script>
+    <script type="module" src="{{ $devServer }}/resources/js/app.jsx"></script>
+  @elseif ($entry)
+    @foreach ($entry['css'] ?? [] as $css)
+      <link rel="stylesheet" href="/build/{{ $css }}"/>
+    @endforeach
+    <script type="module" src="/build/{{ $entry['file'] }}"></script>
+  @endif
 </head>
 <body>
   <div id="app"></div>
+  @if (!$devServer && !$entry)
+    <p style="font:15px system-ui;padding:40px;color:#1D1B52">The screens are not built yet. Run <code>npm run build</code> in the OPAC folder.</p>
+  @endif
 </body>
 </html>

@@ -5,6 +5,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Author;
 use App\Models\Book;
 use App\Models\Copy;
+use App\Models\PrintTransaction;
 use App\Models\Publisher;
 use App\Models\Subject;
 use Illuminate\Http\JsonResponse;
@@ -16,14 +17,11 @@ class BookController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Book::with(['authors','publisher','subjects','series','copies'])
-            ->withCount([
-                'copies as total_copies_count',
-                'copies as available_copies_count' => fn($q) => $q->where('status','Available'),
-                'copies as borrowed_copies_count'  => fn($q) => $q->where('status','Checked Out'),
-            ]);
+        $query = self::inventoryQuery();
 
-        if ($s   = $request->query('q'))          $query->search($s);
+        if ($s   = trim((string) $request->query('q'))) $query->search($s);
+        if ($request->boolean('available'))
+            $query->whereHas('copies', fn($q) => $q->where('status', 'Available'));
         if ($f   = $request->query('format'))     $query->where('format', $f);
         if ($l   = $request->query('language'))   $query->where('language', $l);
         if ($sid = $request->query('subject_id'))
@@ -37,7 +35,7 @@ class BookController extends Controller
             ? $request->query('sort') : 'title';
         $query->orderBy($sort, $request->query('dir') === 'desc' ? 'desc' : 'asc');
 
-        return response()->json($query->paginate($request->query('per_page', 20)));
+        return response()->json($query->paginate(min((int) $request->query('per_page', 20), 100)));
     }
 
     public function show(int $id): JsonResponse
@@ -55,6 +53,7 @@ class BookController extends Controller
             'title'            => 'required|string|max:500',
             'subtitle'         => 'nullable|string|max:500',
             'isbn'             => 'nullable|string|max:20|unique:books,isbn',
+            'call_number'      => 'nullable|string|max:120',
             'publisher_id'     => 'nullable|exists:publishers,publishers_id',
             'publisher_name'   => 'nullable|string|max:255',
             'publication_year' => 'nullable|integer|min:1000|max:9999',
@@ -108,6 +107,7 @@ class BookController extends Controller
             'title'            => 'sometimes|string|max:500',
             'subtitle'         => 'nullable|string|max:500',
             'isbn'             => "nullable|string|max:20|unique:books,isbn,{$id},book_id",
+            'call_number'      => 'nullable|string|max:120',
             'publisher_id'     => 'nullable|exists:publishers,publishers_id',
             'publisher_name'   => 'nullable|string|max:255',
             'publication_year' => 'nullable|integer|min:1000|max:9999',
@@ -191,20 +191,31 @@ class BookController extends Controller
             ]);
         }
 
-        $copy->update(['status' => 'Available']);
+        DB::transaction(function () use ($copy) {
+            $copy->update(['status' => 'Available']);
+            // close the slip that sent this copy out, so history says returned
+            PrintTransaction::where('copy_id', $copy->copy_id)
+                ->whereNull('returned_at')
+                ->update(['returned_at' => now()]);
+        });
 
         return response()->json($this->bookWithInventory($book->book_id));
     }
 
-    private function bookWithInventory(int $id): Book
+    // a book with its authors, copies and the three inventory counts
+    public static function inventoryQuery()
     {
         return Book::with(['authors','publisher','subjects','series','copies'])
             ->withCount([
                 'copies as total_copies_count',
                 'copies as available_copies_count' => fn($q) => $q->where('status','Available'),
                 'copies as borrowed_copies_count'  => fn($q) => $q->where('status','Checked Out'),
-            ])
-            ->findOrFail($id);
+            ]);
+    }
+
+    private function bookWithInventory(int $id): Book
+    {
+        return self::inventoryQuery()->findOrFail($id);
     }
 
     private function bookPayload(array $data): array
@@ -213,6 +224,7 @@ class BookController extends Controller
             'title',
             'subtitle',
             'isbn',
+            'call_number',
             'publisher_id',
             'publication_year',
             'published_date',
